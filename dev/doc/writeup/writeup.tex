@@ -1,0 +1,380 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[a4paper,left=1.7cm,right=1.7cm,top=1.4cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{tgpagella}
+\renewcommand{\sfdefault}{qhv}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,calc,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[font=small,labelfont={sf,bf},textfont=sf,skip=4pt]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+
+% Colours: the two brand colours are light, so they are used only as fills,
+% always with ink outlines or ink text on top.
+\definecolor{rosa}{HTML}{DCC0FA}
+\definecolor{giallo}{HTML}{D5FF38}
+\colorlet{ours}{rosa}
+\colorlet{baseline}{giallo}
+\definecolor{ink}{HTML}{0B0B0B}
+\definecolor{muted}{HTML}{52514E}
+\definecolor{rule}{HTML}{D9D8D3}
+\definecolor{grid}{HTML}{ECEBE7}
+
+\titleformat{\section}{\sffamily\bfseries\large}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{8pt}{3pt}
+\setlist{nosep,leftmargin=1.2em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\pagestyle{empty}
+
+\pgfplotsset{
+  writeup/.style={
+    width=\linewidth, height=4.6cm,
+    font=\sffamily\scriptsize,
+    axis line style={rule}, tick style={rule},
+    major grid style={grid}, ymajorgrids,
+    tick label style={color=muted}, label style={color=muted},
+    title style={font=\sffamily\footnotesize\bfseries, color=ink, align=left},
+    /pgf/number format/assume math mode=true,
+  },
+}
+
+% Highlighter behind the key numbers.
+\newcommand{\hl}[1]{{\setlength{\fboxsep}{2.5pt}\colorbox{giallo}{#1}}}
+
+% Step number badge used in the pipeline figure and in the text.
+\newcommand{\step}[1]{\tikz[baseline=(n.base)]\node[circle,fill=rosa,text=ink,inner sep=1pt,minimum size=11pt,font=\sffamily\bfseries\scriptsize](n){#1};}
+
+\begin{document}
+
+%% ---------- Title block ----------
+\begin{minipage}[t]{0.72\textwidth}
+  \vspace{0pt}
+  {\sffamily\bfseries\LARGE Catalogue Studio}\\[2pt]
+  {\sffamily\large From a phone photo to a studio packshot}\\[6pt]
+  {\sffamily\small\color{muted} Team Better Call Sol \textbullet{} Sartiq challenge, Neural Wave 2026, USI Lugano, 16--18 October 2026}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.22\textwidth}
+  \vspace{4pt}
+  \raggedleft\includegraphics[width=\linewidth]{sartiq_logo.png}
+\end{minipage}
+
+\vspace{6pt}
+{\sffamily\small
+\textbf{Team:} Luca Abate, Gabriele Algisi, Diego Belloni, Patrick Lapo Pernisi, Luca Sciarini\\
+\textbf{Sartiq:} Luca Pasini, Felipe Cardoso}
+
+\vspace{2pt}
+{\color{rosa}\rule{\textwidth}{1.5pt}}
+
+%% ---------- Intro ----------
+\section*{The task and our idea}
+
+Sartiq asked for a pipeline that turns amateur smartphone photos of a garment into a clean
+studio flat-lay packshot, the kind of image an online shop puts on a product page. Outputs are
+compared with a professional reference photo on colour (40\%), perceptual similarity (25\%),
+semantics (15\%), silhouette (15\%) and structure (5\%).
+
+Our idea is to \emph{not} ask one generative model to do everything. The pipeline first
+understands the photo (which object is the product, where it is, which pixels belong to it),
+hands the generator a clean and honest reference, lets it do the one thing only it can do
+(re-pose, flatten, press and relight the garment), and then checks and corrects the result
+against the original photographs. The generator decides the shape; the photographs remain the
+source of truth for colour.
+
+\vspace{2pt}
+\begin{center}
+\sffamily
+\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\textwidth}{@{}*{4}{>{\centering\arraybackslash}X}@{}}
+  \hl{\Large\bfseries 69.08} & \hl{\Large\bfseries $\approx$80\,s} &
+  \hl{\Large\bfseries 6} & \hl{\Large\bfseries 1--5} \\
+  {\scriptsize\color{muted} best dev leaderboard score, +19.2 in under six hours} &
+  {\scriptsize\color{muted} per garment, end to end, fully automatic} &
+  {\scriptsize\color{muted} hosted model calls per garment} &
+  {\scriptsize\color{muted} photos per garment: flat, on a hanger or on a mannequin} \\
+\end{tabularx}
+\end{center}
+
+
+
+%% ---------- Pipeline figure ----------
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    img/.style={inner sep=0pt, draw=rule, line width=0.4pt},
+    flow/.style={-{Stealth[length=5pt]}, line width=0.9pt, color=muted},
+    lbl/.style={font=\sffamily\scriptsize\bfseries, color=ink, align=center, anchor=north},
+    mdl/.style={font=\sffamily\tiny, color=muted, align=center, anchor=north},
+  ]
+  \def\h{3.15cm}
+  \def\g{0.5cm}
+  % Input: main view plus the four extra views.
+  \node[img] (in) {\includegraphics[height=\h]{steps/view1.jpg}};
+  \node[img, anchor=north west, xshift=1.5pt] (v2) at (in.north east) {\includegraphics[height=0.735cm]{steps/view2.jpg}};
+  \node[img, anchor=north, yshift=-1.5pt] (v3) at (v2.south) {\includegraphics[height=0.735cm]{steps/view3.jpg}};
+  \node[img, anchor=north, yshift=-1.5pt] (v4) at (v3.south) {\includegraphics[height=0.735cm]{steps/view4.jpg}};
+  \node[img, anchor=north, yshift=-1.5pt] (v5) at (v4.south) {\includegraphics[height=0.735cm]{steps/view5.jpg}};
+  \node[img, right=\g of in.east, xshift=0.6cm, anchor=west] (loc) {\includegraphics[height=\h]{steps/located.jpg}};
+  \node[img, right=\g of loc] (seg) {\includegraphics[height=\h]{steps/segmented.jpg}};
+  \node[img, right=\g of seg] (ref) {\includegraphics[height=\h]{steps/reference.jpg}};
+  \node[img, right=\g of ref] (gen) {\includegraphics[height=\h]{steps/generated.jpg}};
+  \node[img, right=\g of gen] (fin) {\includegraphics[height=\h]{steps/final.jpg}};
+
+  \draw[flow] (v3.east |- loc.west) -- (loc.west);
+  \foreach \a/\b in {loc/seg, seg/ref, ref/gen, gen/fin} \draw[flow] (\a.east) -- (\b.west);
+
+  \path (in.south) ++(0.3cm,-3pt) node[lbl] (l0) {Phone photos};
+  \node[mdl] at (l0.south) {front + 4 extra views};
+  \foreach \n/\k/\t/\m in {loc/1/Identify + locate/Moondream 3,
+                           seg/2/Segment/SAM 3,
+                           ref/3/Reference crop/local,
+                           gen/4/Generate/Nano Banana 2.1,
+                           fin/5/Check + finish/{Moondream 3, BiRefNet, local}} {
+    \node[lbl] (l\k) at ([yshift=-3pt]\n.south) {\step{\k}\ \t};
+    \node[mdl] at (l\k.south) {\m};
+  }
+\end{tikzpicture}
+\caption{The pipeline on a real dev garment (d023): five casual shots of a crumpled sweatshirt on a
+bed become one packshot. Every image is an actual intermediate output of the pipeline.}
+\label{fig:pipeline}
+\end{figure}
+
+
+
+%% ---------- How it works ----------
+\section{How it works}
+
+\begin{enumerate}[label={}, leftmargin=0pt, itemsep=3pt]
+  \item \step{1}\ \textbf{Understand.} A vision-language model names the main product and writes a
+    short description of it. A detector then finds the physical garment, so that a print on a
+    T-shirt or a jacket hanging in the background is never mistaken for the product.
+  \item \step{2}\ \textbf{Isolate.} A segmentation model selects every pixel of the product. The
+    selection is trusted only when it agrees with the detector.
+  \item \step{3}\ \textbf{Prepare references.} Instead of a hard cut-out, the original photo is
+    cropped around the product with a small margin, so edges and fabric texture stay natural.
+    Extra views (back, print close-up, label) are added as references; duplicates are removed.
+  \item \step{4}\ \textbf{Generate.} An image-editing model produces one frontal, pressed flat-lay
+    on a light studio background. The prompt asks it to keep colours, prints, lettering and
+    every strap or button, and states that the photographs override the text description.
+  \item \step{5}\ \textbf{Check and finish.} A vision model checks that exactly one garment is
+    visible; a duplicate triggers one corrective edit and a mandatory recheck. The product is
+    then matted, placed on a $1200\times1800$ canvas with its soft shadow, and a bounded colour
+    correction pulls it back towards the colours measured in the source photos.
+\end{enumerate}
+
+\begin{minipage}[t]{0.53\textwidth}
+\vspace{0pt}\setlength{\parskip}{4pt}
+The steps are orchestrated as a graph (LangGraph) and every step has a fallback: an unusable
+detection falls back to the original photos, a missing matte keeps the generated image, and an
+inconclusive check marks the output for visual review. A garment never fails silently.
+
+The whole run is automatic. A garment takes about 80 seconds and six hosted model calls (fewer
+when a fallback skips a step, at most eight when a duplicate must be repaired); generation alone is
+about a third of the time. The same pipeline runs from the command line, where all 42 garments of
+the challenge run in parallel with one command, and behind a web app that shows live progress and
+every intermediate image.
+\end{minipage}\hfill
+\begin{minipage}[t]{0.44\textwidth}
+\vspace{0pt}
+\begin{tikzpicture}
+\begin{axis}[writeup, height=4.3cm, scale only axis, width=\linewidth-2.2cm,
+    title={Seconds per step, mean of the 42 final runs},
+    xbar, bar width=7pt, xmin=0, xmax=35,
+    xmajorgrids, ymajorgrids=false,
+    symbolic y coords={Colour \& QA,Finish,Check,Generate,Prepare refs,Segment,Locate,Identify},
+    ytick={Colour \& QA,Finish,Check,Generate,Prepare refs,Segment,Locate,Identify},
+    y tick label style={color=ink},
+    enlarge y limits=0.08,
+    nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=1]{\pgfplotspointmeta}},
+    nodes near coords style={font=\sffamily\scriptsize, color=ink},
+    xlabel={seconds},
+  ]
+  \addplot[fill=rosa, draw=ink, line width=0.4pt, bar shift=0pt] coordinates {
+    (5.0,Identify) (2.9,Locate) (8.2,Segment) (8.1,Prepare refs)
+    (5.8,Check) (12.1,Finish) (10.4,Colour \& QA)};
+  \addplot[fill=giallo, draw=ink, line width=0.4pt, bar shift=0pt] coordinates {(29.4,Generate)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+
+
+
+%% ---------- Gallery ----------
+\begin{figure}[h]
+\centering
+\sffamily\scriptsize
+\setlength{\tabcolsep}{2pt}
+\newcommand{\gin}[1]{\includegraphics[height=3.6cm]{gallery/#1_in.jpg}}
+\newcommand{\gout}[1]{\includegraphics[height=3.6cm]{gallery/#1_out.jpg}}
+\begin{tabular}{@{}cccccc@{}}
+  \gin{d014} & \gin{d019} & \gin{d022} & \gin{d027} & \gin{g05} & \gin{g15} \\
+  \gout{d014} & \gout{d019} & \gout{d022} & \gout{d027} & \gout{g05} & \gout{g15} \\
+  \color{muted} d014, on a table & \color{muted} d019, in a room & \color{muted} d022, on the floor
+  & \color{muted} d027, mannequin & \color{muted} g05, hanger & \color{muted} g15, hanger \\
+\end{tabular}
+\caption{Phone photos (top) and final outputs (bottom) across very different capture conditions.
+g05 and g15 are on-site test garments shot on a hanger against a warm wooden wall.}
+\label{fig:gallery}
+\end{figure}
+
+
+
+%% ---------- Capture protocol ----------
+\section{Capture protocol}
+
+The pipeline is built to accept photos taken by anyone with a phone, but a few habits make the
+result noticeably more faithful.
+
+\begin{itemize}
+  \item \textbf{One to five photos per garment.} The first photo is the front view and is the one
+    the packshot reproduces. Extra photos of the back, of prints and of labels help the generator
+    keep those details right.
+  \item \textbf{The whole garment, with a margin.} Nothing should cover or cut the garment; other
+    clothes in the frame are handled, but a clean frame is more reliable.
+  \item \textbf{Any support works.} Flat on a surface, on a hanger or on a mannequin: the pipeline
+    removes the support and flattens the garment. A smooth flat lay gives the most faithful
+    silhouette.
+  \item \textbf{Neutral, diffuse light.} Colour is taken from the photo, so avoid coloured or mixed
+    light (a warm lamp, an orange wall, a window plus a bulb). A sheet of white paper in the frame
+    is a cheap colour reference.
+  \item \textbf{Get close enough for the details.} Prints and lettering survive only if they are
+    sharp in at least one photo.
+\end{itemize}
+
+\newpage
+
+%% ---------- Results ----------
+\section{Results}
+
+In under six hours of iterations the dev score rose from 49.65 to 69.08
+(Figure~\ref{fig:results}, left). On a local holdout the pipeline was level with the organisers'
+hosted baseline, within the run-to-run noise of about three points, but for a different reason:
+it reproduced shape and garment identity better and colour worse (right). The last iterations
+therefore went into colour fidelity.
+
+
+
+\begin{figure}[h]
+\centering
+\begin{minipage}[t]{0.485\textwidth}
+\begin{tikzpicture}
+\begin{axis}[writeup, height=5.4cm, scale only axis, width=\linewidth-1.0cm,
+    title={Dev leaderboard score},
+    xmin=16.8, xmax=23.3, ymin=45, ymax=73,
+    xtick={17,18,19,20,21,22,23},
+    xticklabels={17:00,18:00,19:00,20:00,21:00,22:00,23:00},
+    ytick={45,50,55,60,65,70},
+    xlabel={time of the leaderboard round, 17 October},
+  ]
+  \addplot[ink, line width=1.1pt, mark=*, mark size=3pt,
+           mark options={fill=rosa, draw=ink, line width=0.6pt}]
+    coordinates {(17.3167,49.65) (17.8,60.57) (18.85,66.04) (19.6167,66.95) (22.7833,69.08)};
+  \addplot[only marks, mark=*, mark size=3.4pt, mark options={fill=giallo, draw=ink, line width=0.6pt}]
+    coordinates {(22.7833,69.08)};
+  \begin{scope}[every node/.style={font=\sffamily\scriptsize, color=ink, inner sep=3pt}]
+    \node[below right] at (axis cs:17.3167,49.65) {49.65};
+    \node[above left] at (axis cs:17.8,60.57) {60.57};
+    \node[above left] at (axis cs:18.85,66.04) {66.04};
+    \node[below right] at (axis cs:19.6167,66.95) {66.95};
+    \node[above left] at (axis cs:22.7833,69.08) {69.08};
+  \end{scope}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.485\textwidth}
+\begin{tikzpicture}
+\begin{axis}[writeup, height=5.4cm, scale only axis, width=\linewidth-1.25cm,
+    title={Local holdout (8 pairs) vs.\ hosted baseline},
+    ybar, bar width=8pt, ymin=0, ymax=100,
+    symbolic x coords={Colour,LPIPS,CLIP,Silhouette,SSIM},
+    xtick=data, x tick label style={color=ink},
+    xticklabels={{Colour\\40\%},{LPIPS\\25\%},{CLIP\\15\%},{Silhouette\\15\%},{SSIM\\5\%}},
+    x tick label style={align=center},
+    enlarge x limits=0.12,
+    ylabel={similarity (0--100)},
+    legend style={draw=none, fill=none, font=\sffamily\scriptsize, at={(0.02,0.98)}, anchor=north west,
+                  legend columns=2, /tikz/every even column/.append style={column sep=8pt}},
+    legend image code/.code={\filldraw[#1] (0cm,-0.08cm) rectangle (0.22cm,0.12cm);},
+  ]
+  \addplot[fill=ours, draw=ink, line width=0.4pt] coordinates {
+    (Colour,80.6) (LPIPS,44.7) (CLIP,84.6) (Silhouette,93.0) (SSIM,87.0)};
+  \addplot[fill=baseline, draw=ink, line width=0.4pt] coordinates {
+    (Colour,67.5) (LPIPS,33.0) (CLIP,69.08) (Silhouette,83.4) (SSIM,71.0)};
+  \legend{ours: 72.6, baseline: 62.2}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\caption{Left: our score on the live dev leaderboard during one afternoon of iterations. Right: our
+pipeline (17 October evening version) against the organisers' hosted baseline on a local holdout of
+8 training pairs, per score component with its weight. It won on semantics and silhouette and lost
+on colour, which is what the later colour-fidelity work targeted. The holdout is a different set
+from the dev leaderboard, so its scores cannot be compared with the 69.08 on the left.}
+\label{fig:results}
+\end{figure}
+
+
+
+\begin{minipage}[t]{0.53\textwidth}
+\vspace{0pt}\setlength{\parskip}{4pt}
+\textbf{What we learned.} Colour is where the points are. We took perfect references, perturbed
+them slightly and re-scored them (right): a light warm cast or a 5\% change in brightness costs
+7--10 points, as much as a visibly blurred image, while a lighter background, a soft shadow or
+wider margins cost at most 3. This is why the generator is asked to stay faithful rather than
+beautiful, and why the final step corrects colour against the source photos instead of simply
+whitening the background.
+
+Generation is also noisy: the same garment moved by up to 20 points between two prompt variants,
+so we compared ideas on several garments instead of trusting single examples. The ``pro'' version
+of the image model scored worse than the standard one, because it restyled colours more freely.
+
+\textbf{Limitations.} Generative editing can still alter small lettering or texture, and
+occasionally produces a duplicate that the check does not catch. A strong colour cast in the photo
+cannot always be undone, which is why the capture protocol insists on neutral light.
+\end{minipage}\hfill
+\begin{minipage}[t]{0.44\textwidth}
+\vspace{0pt}
+\begin{tikzpicture}
+\begin{axis}[writeup, height=6.0cm, scale only axis, width=\linewidth-3.0cm,
+    title={Score lost after a small edit},
+    xbar, bar width=6pt, xmin=0, xmax=15.5,
+    xmajorgrids, ymajorgrids=false,
+    symbolic y coords={margin,bg,shadow,sat,warm,contrast,bright,blur,mirror,rot},
+    ytick={margin,bg,shadow,sat,warm,contrast,bright,blur,mirror,rot},
+    y tick label style={color=ink},
+    yticklabels={Wider margins,Lighter background,Soft shadow,Saturation $\pm$10\%,Warm cast,
+                 Contrast +10\%,Brightness $-$5\%,Blur ($\approx$1\,px),Mirrored,Rotated 3\textdegree},
+    enlarge y limits=0.06,
+    nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=1]{\pgfplotspointmeta}},
+    nodes near coords style={font=\sffamily\scriptsize, color=ink},
+    xlabel={points lost by a perfect reference (mean of 7)},
+    legend style={draw=none, fill=none, font=\sffamily\scriptsize, at={(0.98,0.02)},
+                  anchor=south east, cells={anchor=west}},
+    legend image code/.code={\filldraw[#1] (0cm,-0.08cm) rectangle (0.22cm,0.12cm);},
+  ]
+  \addplot[fill=giallo, draw=ink, line width=0.4pt, bar shift=0pt] coordinates {
+    (4.2,sat) (8.1,warm) (8.2,contrast) (9.6,bright)};
+  \addplot[fill=rosa, draw=ink, line width=0.4pt, bar shift=0pt] coordinates {
+    (0.8,margin) (2.5,bg) (2.5,shadow) (10.2,blur) (11.3,mirror) (13.2,rot)};
+  \legend{colour and tone, geometry and framing}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+
+\vspace{4pt}
+\textbf{Running it.} \texttt{validate\_studio.py -{}-views front.jpg [extra views]} produces one
+packshot plus its prompt, timings, trace and quality report; the code and the web app are in
+\texttt{dev/btc-sartiq/}.
+
+\end{document}
